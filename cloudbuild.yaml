@@ -1,7 +1,66 @@
 steps:
-  - name: 'python:3.8'
-    entrypoint: 'python'
-    args: ['hello.py']
-timeout: '120s'
+  # Étape 1 : Installer les dépendances dans un environnement partagé (/workspace)
+  - id: 'install-dependencies'
+    name: 'python:3.12-slim'
+    entrypoint: 'pip'
+    args: ['install', '--user', '-r', 'requirements.txt']
+    env: ['PYTHONUSERBASE=/workspace/.local']
+
+  # Étape 2 : Vérifier la qualité du code (Linting avec Ruff)
+  - id: 'lint-code'
+    name: 'python:3.12-slim'
+    entrypoint: '/workspace/.local/bin/ruff'
+    args: ['check', 'app/', 'tests/']
+    env: ['PYTHONUSERBASE=/workspace/.local']
+
+  # Étape 3 : Lancer les tests unitaires
+  - id: 'unit-tests'
+    name: 'python:3.12-slim'
+    entrypoint: '/workspace/.local/bin/pytest'
+    args: ['-v']
+    env: ['PYTHONUSERBASE=/workspace/.local', 'PYTHONPATH=/workspace']
+
+  # Étape 4 : Construire l'image Docker
+  - id: 'docker-build'
+    name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'build'
+      - '-t'
+      - '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO_NAME}/${_SERVICE_NAME}:$SHORT_SHA'
+      - '-t'
+      - '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO_NAME}/${_SERVICE_NAME}:latest'
+      - '.'
+
+  # Étape 5 : Pousser l'image vers Artifact Registry
+  - id: 'docker-push'
+    name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'push'
+      - '--all-tags'
+      - '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO_NAME}/${_SERVICE_NAME}'
+
+  # Étape 6 : Déployer sur Cloud Run
+  - id: 'deploy-cloud-run'
+    name: 'gcr.io/google.com/cloudsdktool/cloud-sdk:slim'
+    entrypoint: 'gcloud'
+    args:
+      - 'run'
+      - 'deploy'
+      - '${_SERVICE_NAME}'
+      - '--image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO_NAME}/${_SERVICE_NAME}:$SHORT_SHA'
+      - '--region=${_REGION}'
+      - '--platform=managed'
+      - '--allow-unauthenticated'
+
+substitutions:
+  _REGION: 'europe-west1'
+  _REPO_NAME: 'python-apps'
+  _SERVICE_NAME: 'hello-cloud-build'
+
+images:
+  - '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO_NAME}/${_SERVICE_NAME}:$SHORT_SHA'
+  - '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO_NAME}/${_SERVICE_NAME}:latest'
+
+timeout: '600s'
 options:
-  logging: 'CLOUD_LOGGING_ONLY'  # Or use 'NONE' to disable logging
+  logging: 'CLOUD_LOGGING_ONLY'

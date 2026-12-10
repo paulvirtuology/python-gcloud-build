@@ -1,0 +1,9 @@
+steps:
+  - id: 'run-hello-script'
+    name: 'python:3.12-slim'
+    entrypoint: 'python'
+    args: ['hello.py']
+
+timeout: '120s'
+options:
+  logging: 'CLOUD_LOGGING_ONLY'
